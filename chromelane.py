@@ -214,6 +214,89 @@ class WindowsBackend:
                     "More tools > Name window, or create one with 'chromelane new'.")
 
 
+PROG_ID = "chromelane.url"
+PROG_KEY = r"Software\Classes" + "\\" + PROG_ID
+CLIENT_KEY = r"Software\Clients\StartMenuInternet\chromelane"
+REGISTERED_APPS_KEY = r"Software\RegisteredApplications"
+
+
+def registry_values(python, script):
+    """(HKCU key, value name, data) triples that make chromelane selectable as a browser."""
+    capabilities = CLIENT_KEY + r"\Capabilities"
+    return [
+        (PROG_KEY, "", "chromelane URL"),
+        (PROG_KEY, "URL Protocol", ""),
+        (PROG_KEY + r"\Application", "ApplicationName", "chromelane"),
+        (PROG_KEY + r"\shell\open\command", "", f'"{python}" "{script}" open "%1"'),
+        (CLIENT_KEY, "", "chromelane"),
+        (capabilities, "ApplicationName", "chromelane"),
+        (capabilities, "ApplicationDescription", "Opens links in the Chrome profile chosen by the terminal"),
+        (capabilities + r"\URLAssociations", "http", PROG_ID),
+        (capabilities + r"\URLAssociations", "https", PROG_ID),
+        (REGISTERED_APPS_KEY, "chromelane", capabilities),
+    ]
+
+
+def notify_association_change():
+    import ctypes
+    ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)  # SHCNE_ASSOCCHANGED
+
+
+def register_browser():
+    import winreg
+
+    # pythonw runs without flashing a console window on every link.
+    python = Path(sys.executable).with_name("pythonw.exe")
+    if not python.exists():
+        raise Error(f"{python} not found")
+    for key, name, data in registry_values(python, Path(__file__).resolve()):
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as k:
+            winreg.SetValueEx(k, name, 0, winreg.REG_SZ, data)
+    notify_association_change()
+
+
+def unregister_browser():
+    import winreg
+
+    def delete_tree(key):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+                children = [winreg.EnumKey(k, i) for i in range(winreg.QueryInfoKey(k)[0])]
+        except FileNotFoundError:
+            return
+        for child in children:
+            delete_tree(key + "\\" + child)
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+
+    delete_tree(PROG_KEY)
+    delete_tree(CLIENT_KEY)
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REGISTERED_APPS_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.DeleteValue(k, "chromelane")
+    except FileNotFoundError:
+        pass
+    notify_association_change()
+
+
+def is_default_browser():
+    import ctypes
+    from ctypes import wintypes
+
+    for scheme in ("http", "https"):
+        buf = ctypes.create_unicode_buffer(260)
+        size = wintypes.DWORD(len(buf))
+        # ASSOCSTR_PROGID
+        ctypes.windll.shlwapi.AssocQueryStringW(0, 20, scheme, None, buf, ctypes.byref(size))
+        if buf.value == PROG_ID:
+            return True
+    return False
+
+
+def message_box(message):
+    import ctypes
+    ctypes.windll.user32.MessageBoxW(None, str(message), "chromelane", 0x10)  # MB_ICONERROR
+
+
 # --- macOS ------------------------------------------------------------------
 
 class MacBackend:
@@ -379,6 +462,27 @@ def cmd_name(args):
     get_backend().name_window(args.id, args.name)
 
 
+def require_windows():
+    if sys.platform != "win32":
+        raise Error("this command is only available on Windows for now")
+
+
+def cmd_install(args):
+    require_windows()
+    register_browser()
+    print("Registered. Now choose chromelane for HTTP and HTTPS in\n"
+          "Settings > Apps > Default apps. Run 'install' again if you move chromelane or Python.")
+
+
+def cmd_uninstall(args):
+    require_windows()
+    if is_default_browser():
+        raise Error("chromelane is still the default browser, so removing it would break links. "
+                    "Choose another browser for HTTP and HTTPS in Settings > Apps > Default apps first.")
+    unregister_browser()
+    print("Unregistered.")
+
+
 def nonempty(value):
     if not value.strip():
         raise argparse.ArgumentTypeError("must not be empty")
@@ -415,6 +519,12 @@ def build_parser():
     p.add_argument("-w", "--window", default=os.environ.get("CHROME_WINDOW"),
                    help="window name, created if missing (default: $CHROME_WINDOW)")
     p.set_defaults(run=cmd_open)
+
+    p = sub.add_parser("install", help="register as a browser so other programs' links go through 'open' (Windows only)")
+    p.set_defaults(run=cmd_install)
+
+    p = sub.add_parser("uninstall", help="undo 'install'")
+    p.set_defaults(run=cmd_uninstall)
     return parser
 
 
@@ -423,14 +533,18 @@ def main(argv=None):
     try:
         args.run(args)
     except Error as e:
-        warn(e)
+        if sys.stderr is None:  # started by Windows through pythonw
+            message_box(e)
+        else:
+            warn(e)
         return 1
     return 0
 
 
 def entry():
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8")
+        if stream:
+            stream.reconfigure(encoding="utf-8")
     sys.exit(main())
 
 

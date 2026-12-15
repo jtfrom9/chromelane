@@ -74,6 +74,22 @@ class MacParsingTests(unittest.TestCase):
         self.assertIsNone(cl.profile_from_mac(twins, {"name": "Work", "email": "me@work.example"}))
 
 
+class RegistrationTests(unittest.TestCase):
+    def test_values(self):
+        values = cl.registry_values(r"C:\My Py\pythonw.exe", r"C:\My Dir\chromelane.py")
+        self.assertIn(
+            (cl.PROG_KEY + r"\shell\open\command", "",
+             r'"C:\My Py\pythonw.exe" "C:\My Dir\chromelane.py" open "%1"'), values)
+        for scheme in ("http", "https"):
+            self.assertIn((cl.CLIENT_KEY + r"\Capabilities\URLAssociations", scheme, cl.PROG_ID), values)
+
+    def test_windowless_error_is_shown(self):
+        with mock.patch.object(cl.sys, "stderr", None), mock.patch.object(cl, "message_box") as box, \
+                mock.patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(cl.main(["open", "file:///x"]), 1)
+        box.assert_called_once()
+
+
 class CommandTests(unittest.TestCase):
     def run_cli(self, *argv, windows=(), env=None):
         """Run main() against a fake backend; return (exit code, stdout, stderr)."""
@@ -168,6 +184,19 @@ class CommandTests(unittest.TestCase):
             ["--profile-directory=Profile 1", "--new-window", "--window-name=zoo"])
         self.assertEqual(code, 1)
         self.assertIn("zoo", err)
+
+    def test_uninstall_refuses_while_default_browser(self):
+        with mock.patch.object(cl, "is_default_browser", return_value=True), \
+                mock.patch.object(cl, "unregister_browser") as unregister, \
+                mock.patch.object(cl.sys, "platform", "win32"):
+            self.assertEqual(self.run_cli("uninstall")[0], 1)
+        unregister.assert_not_called()
+
+    def test_install_is_windows_only(self):
+        with mock.patch.object(cl.sys, "platform", "darwin"), \
+                mock.patch.object(cl, "register_browser") as register:
+            self.assertEqual(self.run_cli("install")[0], 1)
+        register.assert_not_called()
 
     def test_name_delegates_to_backend(self):
         self.assertEqual(self.run_cli("name", "42", "zoo")[0], 0)

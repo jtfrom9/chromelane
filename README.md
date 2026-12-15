@@ -1,59 +1,91 @@
 # chromelane
 
-ターミナルから Chrome のプロファイル（アカウント）とウィンドウを一覧し、指定した場所で URL を開く CLI と Claude Code プラグイン。
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-URL を普通に開くと、最後に使った Chrome に表示される。chromelane は、ターミナルごとに開き先を決められるようにする。
+Open links in the right Chrome profile and window, chosen per terminal.
 
-## 動作要件
+When a CLI opens a login page, Chrome shows it in whichever profile you used last. If that was your personal profile, your work passwords are not there. With chromelane you set the profile once in the terminal, and links opened from that terminal go there.
 
-- Google Chrome（stable）
-- Python 3.9 以上（標準ライブラリのみ）
-- Windows 11（動作確認済み）/ macOS（実装済み・**未確認**。[確認手順](docs/mac-verification.md)）
+```powershell
+$env:CHROME_PROFILE = "Work"
+gh auth login          # opens in the Work profile, whatever Chrome window you used last
+```
 
-## インストール
+chromelane is a CLI and a [Claude Code](https://claude.com/code) plugin.
 
-CLI:
+## Requirements
+
+- Google Chrome (stable)
+- Python 3.9 or later, standard library only
+- Windows 11, or macOS (**not tested yet**; see [macOS verification](docs/mac-verification.md))
+
+## Install
+
+The CLI, with [pipx](https://pipx.pypa.io/):
 
 ```sh
 pipx install git+https://github.com/jtfrom9/chromelane.git
 ```
 
-Claude Code プラグイン:
+The Claude Code plugin:
 
 ```sh
 claude plugin marketplace add jtfrom9/chromelane
 claude plugin install chromelane@chromelane
 ```
 
-## 使い方
+## Commands
 
 ```sh
-chromelane profiles                     # プロファイルとアカウント（* は最後に使ったもの）
-chromelane windows                      # ID、プロファイル、ウィンドウ名、タイトル
-chromelane new zoo -p Work [URL]        # 名前付きウィンドウを開く
-chromelane open <URL> -p Work -w zoo    # zoo に開く。なければ作る
-chromelane open -p Work -w zoo          # タブを増やさず zoo を前面に出す。なければ作る
-chromelane name <id> zoo                # 既存ウィンドウに名前を付ける（macOS のみ）
+chromelane profiles                     # profiles and accounts (* = last used)
+chromelane windows                      # id, profile, window name, title
+chromelane new zoo -p Work [URL]        # open a new window named zoo
+chromelane open <URL> -p Work           # open in a profile
+chromelane open <URL> -p Work -w zoo    # open in the window zoo, created if missing
+chromelane open -p Work -w zoo          # focus zoo without opening a tab, created if missing
+chromelane name <id> zoo                # name an existing window (macOS only)
+chromelane install                      # register as a browser (Windows only)
+chromelane uninstall                    # undo install
 ```
 
-`profiles` と `windows` は `--json` を付けられる。`-p` にはプロファイル名・メールアドレス・ディレクトリ名のどれかを指定する。
+`profiles` and `windows` accept `--json`. `-p` takes a profile name, email address or directory name.
 
-`-p` / `-w` の代わりに環境変数でも指定できる。
+Instead of `-p` and `-w` you can set environment variables:
 
-```powershell
-$env:CHROME_PROFILE = "Work"
-$env:CHROME_WINDOW  = "zoo"    # 省略可
-chromelane open https://example.com
-```
+| Variable | Meaning |
+|---|---|
+| `CHROME_PROFILE` | Profile name, email address or directory name |
+| `CHROME_WINDOW` | Window name, optional. Needs `CHROME_PROFILE` |
 
-## 制限
+A window name is the one you set in Chrome with **More tools > Name window**. It is not the page title.
 
-- 他の CLI が `login` などで開くブラウザには、まだ割り込まない。今は `chromelane open` で開いた URL だけが対象。
-- Windows では既存のウィンドウに外から名前を付けられない。Chrome の「その他のツール」→「ウィンドウに名前を付ける」を使う。
-- Windows では対象ウィンドウを前面に出してから URL を開く。前面に出せなかったときは警告し、同じプロファイルの別ウィンドウに開くことがある。
+## Catch links from other programs (Windows)
 
-## テスト
+1. Run `chromelane install`. It writes only to `HKEY_CURRENT_USER` and needs no administrator rights.
+2. In **Settings > Apps > Default apps**, choose chromelane for HTTP and HTTPS. Windows requires you to do this step yourself.
+
+Windows then starts `chromelane open <URL>` for each link, and it exits once the link is handed to Chrome. Nothing stays running. Links from programs without `CHROME_PROFILE` go to Chrome as before.
+
+Windows stores the paths of Python and `chromelane.py`. If either moves, run `install` again. Do not run `install` from the Claude Code plugin's folder, because that path changes with each update.
+
+To undo, choose another default browser first, then run `chromelane uninstall`.
+
+## Limitations
+
+- These links are not redirected:
+  - links from programs that start Chrome directly, or open URLs through `explorer.exe`, which drops the environment variables
+  - URLs a CLI only prints. Clicking one opens it from the terminal app, which does not have your shell's variables
+  - links from programs running on a remote machine over SSH
+- On macOS, links from other programs are not caught yet.
+- On Windows, an existing window cannot be named from outside Chrome.
+- On Windows, chromelane focuses the window before opening the URL. If Windows refuses, the page can open in another window of the same profile.
+
+## Development
 
 ```sh
 python3 -m unittest discover -s tests
 ```
+
+## License
+
+[MIT](LICENSE). Not affiliated with Google. Chrome is a trademark of Google LLC.

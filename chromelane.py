@@ -220,16 +220,28 @@ CLIENT_KEY = r"Software\Clients\StartMenuInternet\chromelane"
 REGISTERED_APPS_KEY = r"Software\RegisteredApplications"
 
 
-def registry_values(python, script):
+def icon_path():
+    """The icon sits next to this file in a checkout, or under sys.prefix when pip-installed."""
+    for base in (Path(__file__).resolve().parent / "assets", Path(sys.prefix) / "share" / "chromelane"):
+        if (base / "chromelane.ico").exists():
+            return base / "chromelane.ico"
+    raise Error("chromelane.ico not found; reinstall chromelane")
+
+
+def registry_values(python, script, icon):
     """(HKCU key, value name, data) triples that make chromelane selectable as a browser."""
     capabilities = CLIENT_KEY + r"\Capabilities"
     return [
         (PROG_KEY, "", "chromelane URL"),
         (PROG_KEY, "URL Protocol", ""),
+        (PROG_KEY + r"\DefaultIcon", "", f"{icon},0"),
         (PROG_KEY + r"\Application", "ApplicationName", "chromelane"),
+        (PROG_KEY + r"\Application", "ApplicationIcon", f"{icon},0"),
         (PROG_KEY + r"\shell\open\command", "", f'"{python}" "{script}" open "%1"'),
         (CLIENT_KEY, "", "chromelane"),
+        (CLIENT_KEY + r"\DefaultIcon", "", f"{icon},0"),
         (capabilities, "ApplicationName", "chromelane"),
+        (capabilities, "ApplicationIcon", f"{icon},0"),
         (capabilities, "ApplicationDescription", "Opens links in the Chrome profile chosen by the terminal"),
         (capabilities + r"\URLAssociations", "http", PROG_ID),
         (capabilities + r"\URLAssociations", "https", PROG_ID),
@@ -249,7 +261,7 @@ def register_browser():
     python = Path(sys.executable).with_name("pythonw.exe")
     if not python.exists():
         raise Error(f"{python} not found")
-    for key, name, data in registry_values(python, Path(__file__).resolve()):
+    for key, name, data in registry_values(python, Path(__file__).resolve(), icon_path()):
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as k:
             winreg.SetValueEx(k, name, 0, winreg.REG_SZ, data)
     notify_association_change()

@@ -76,12 +76,17 @@ class MacParsingTests(unittest.TestCase):
 
 class RegistrationTests(unittest.TestCase):
     def test_values(self):
-        values = cl.registry_values(r"C:\My Py\pythonw.exe", r"C:\My Dir\chromelane.py")
+        values = cl.registry_values(r"C:\My Py\pythonw.exe", r"C:\My Dir\chromelane.py", r"C:\i.ico")
         self.assertIn(
             (cl.PROG_KEY + r"\shell\open\command", "",
              r'"C:\My Py\pythonw.exe" "C:\My Dir\chromelane.py" open "%1"'), values)
+        self.assertIn((cl.PROG_KEY + r"\DefaultIcon", "", r"C:\i.ico,0"), values)
+        self.assertIn((cl.CLIENT_KEY + r"\Capabilities", "ApplicationIcon", r"C:\i.ico,0"), values)
         for scheme in ("http", "https"):
             self.assertIn((cl.CLIENT_KEY + r"\Capabilities\URLAssociations", scheme, cl.PROG_ID), values)
+
+    def test_icon_is_found(self):
+        self.assertEqual(cl.icon_path().read_bytes()[:4], b"\0\0\1\0")
 
     def test_windowless_error_is_shown(self):
         with mock.patch.object(cl.sys, "stderr", None), mock.patch.object(cl, "message_box") as box, \

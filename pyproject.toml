@@ -18,3 +18,6 @@ chromelane = "chromelane:entry"
 
 [tool.setuptools]
 py-modules = ["chromelane"]
+
+[tool.setuptools.data-files]
+"share/chromelane" = ["assets/chromelane.ico"]

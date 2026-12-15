@@ -1,3 +1,5 @@
+<img src="assets/icon.svg" width="96" alt="">
+
 # chromelane
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -66,7 +68,7 @@ A window name is the one you set in Chrome with **More tools > Name window**. It
 
 Windows then starts `chromelane open <URL>` for each link, and it exits once the link is handed to Chrome. Nothing stays running. Links from programs without `CHROME_PROFILE` go to Chrome as before.
 
-Windows stores the paths of Python and `chromelane.py`. If either moves, run `install` again. Do not run `install` from the Claude Code plugin's folder, because that path changes with each update.
+Windows stores the paths of Python, `chromelane.py` and the icon. If any of them moves, run `install` again. Do not run `install` from the Claude Code plugin's folder, because that path changes with each update.
 
 To undo, choose another default browser first, then run `chromelane uninstall`.
 

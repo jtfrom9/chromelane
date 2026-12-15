@@ -39,6 +39,7 @@ alias cl='python3 chromelane.py'
 5. **指定ウィンドウに開く** — `<B>` のウィンドウを前面にしてから `cl open https://example.org -p <A> -w cl-test`
    - 期待: `cl-test` に新しいタブが増え、そのタブが選択され、ウィンドウが前面に出る
    - `cl-test` を最小化した状態でも試す
+   - 続けて `<B>` を前面に戻し、URL なしで `cl open -p <A> -w cl-test`。期待: タブは増えず、`cl-test` が前面に出る（最小化した状態でも試す）
 6. **別プロファイルに同名がある場合** — `cl new cl-test -p <B>` のあと、手順 5 をもう一度
    - 期待: 必ず `<A>` の `cl-test` に開く
 7. **環境変数** — `CHROME_PROFILE=<A> CHROME_WINDOW=cl-env python3 chromelane.py open https://example.com`

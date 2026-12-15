@@ -126,6 +126,28 @@ class CommandTests(unittest.TestCase):
         self.backend.open_in_window.assert_not_called()
         self.backend.launch.assert_called_once_with(["--profile-directory=Profile 1", URL])
 
+    def test_open_without_url_focuses_window(self):
+        wins = [window(1, "zoo", "Default"), window(2, "zoo", "Profile 1")]
+        self.assertEqual(self.run_cli("open", "-p", "Home", "-w", "zoo", windows=wins)[0], 0)
+        self.backend.focus.assert_called_once_with(2)
+        self.backend.open_in_window.assert_not_called()
+        self.backend.launch.assert_not_called()
+
+    def test_open_without_url_creates_missing_window(self):
+        self.run_cli("open", "-p", "Home", "-w", "zoo")
+        self.backend.launch.assert_called_once_with(
+            ["--profile-directory=Profile 1", "--new-window", "--window-name=zoo"])
+
+    def test_open_without_url_fails_when_window_profile_is_unknown(self):
+        wins = [window(1, "zoo", None)]
+        self.assertEqual(self.run_cli("open", "-p", "Home", "-w", "zoo", windows=wins)[0], 1)
+        self.backend.focus.assert_not_called()
+        self.backend.launch.assert_not_called()
+
+    def test_open_needs_url_or_window(self):
+        self.assertEqual(self.run_cli("open", "-p", "Home")[0], 1)
+        self.backend.launch.assert_not_called()
+
     def test_window_without_profile_is_an_error(self):
         self.assertEqual(self.run_cli("open", URL, env={"CHROME_WINDOW": "zoo"})[0], 1)
         self.backend.launch.assert_not_called()

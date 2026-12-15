@@ -32,6 +32,7 @@ chromelane profiles                     # プロファイルとアカウント�
 chromelane windows                      # ID、プロファイル、ウィンドウ名、タイトル
 chromelane new zoo -p Work [URL]        # 名前付きウィンドウを開く
 chromelane open <URL> -p Work -w zoo    # zoo に開く。なければ作る
+chromelane open -p Work -w zoo          # タブを増やさず zoo を前面に出す。なければ作る
 chromelane name <id> zoo                # 既存ウィンドウに名前を付ける（macOS のみ）
 ```
 

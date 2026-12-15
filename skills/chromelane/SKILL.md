@@ -21,6 +21,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/chromelane.py" <command>
 | `chromelane profiles --json` | プロファイル一覧（`dir` / `name` / `email` / `last_used`） |
 | `chromelane windows --json` | ウィンドウ一覧（`id` / `name` / `title` / `profile`）。`name` が null なら名前なし |
 | `chromelane open <URL> -p <profile> [-w <window>]` | URL を開く。ウィンドウがなければその名前で作る |
+| `chromelane open -p <profile> -w <window>` | タブを増やさずウィンドウを前面に出す。なければ作る |
 | `chromelane new <window> -p <profile> [URL]` | 名前付きウィンドウを新しく開く |
 | `chromelane name <id> <window>` | 既存ウィンドウに名前を付ける（macOS のみ） |
 

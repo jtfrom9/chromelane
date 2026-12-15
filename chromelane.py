@@ -199,6 +199,10 @@ class WindowsBackend:
             time.sleep(0.05)
         return False
 
+    def focus(self, window_id):
+        if not self._focus(window_id):
+            raise Error("Windows did not allow focusing the window")
+
     def open_in_window(self, window_id, profile, url):
         # Chrome has no option to pick a window: it uses the profile's last active one.
         if not self._focus(window_id):
@@ -229,6 +233,12 @@ function run([id, url]) {
   const w = app.windows.byId(id);
   w.tabs.push(app.Tab({url: url}));
   w.activeTabIndex = w.tabs.length;
+}"""
+    FOCUS = """
+function run([id]) {
+  const app = Application("Google Chrome");
+  const w = app.windows.byId(id);
+  w.minimized = false;
   w.index = 1;
   app.activate();
 }"""
@@ -258,6 +268,10 @@ function run([id, name]) {
 
     def open_in_window(self, window_id, profile, url):
         self._script(self.OPEN, str(window_id), url)
+        self.focus(window_id)
+
+    def focus(self, window_id):
+        self._script(self.FOCUS, str(window_id))
 
     def name_window(self, window_id, name):
         self._script(self.NAME, window_id, name)
@@ -332,7 +346,10 @@ def cmd_new(args):
 
 
 def cmd_open(args):
-    check_url(args.url)
+    if args.url:
+        check_url(args.url)
+    elif not args.window:
+        raise Error("give a URL, or a window to focus with -w or CHROME_WINDOW")
     if not args.profile:
         if args.window:
             raise Error("CHROME_WINDOW / -w also needs CHROME_PROFILE / -p")
@@ -344,11 +361,16 @@ def cmd_open(args):
     if args.window:
         mine, unknown = windows_named(backend, profiles, profile, args.window)
         if mine:
-            backend.open_in_window(mine[0]["id"], profile, args.url)
+            if args.url:
+                backend.open_in_window(mine[0]["id"], profile, args.url)
+            else:
+                backend.focus(mine[0]["id"])
             return
         if not unknown:
-            backend.launch(new_window_args(profile, args.window) + [args.url])
+            backend.launch(new_window_args(profile, args.window) + ([args.url] if args.url else []))
             return
+        if not args.url:
+            raise Error(f"cannot tell which profile window '{args.window}' belongs to")
         warn(f"cannot tell which profile window '{args.window}' belongs to; opening by profile only")
     backend.launch(["--profile-directory=" + profile["dir"], args.url])
 
@@ -387,8 +409,8 @@ def build_parser():
     p.add_argument("name", type=nonempty)
     p.set_defaults(run=cmd_name)
 
-    p = sub.add_parser("open", help="open a URL in the chosen profile and window")
-    p.add_argument("url")
+    p = sub.add_parser("open", help="open a URL in the chosen profile and window, or just focus the window")
+    p.add_argument("url", nargs="?", help="omit to focus the window without opening a tab")
     p.add_argument("-p", "--profile", default=env_profile, help="name, email or directory (default: $CHROME_PROFILE)")
     p.add_argument("-w", "--window", default=os.environ.get("CHROME_WINDOW"),
                    help="window name, created if missing (default: $CHROME_WINDOW)")

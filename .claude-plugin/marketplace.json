@@ -1,0 +1,13 @@
+{
+  "name": "chromelane",
+  "owner": {
+    "name": "jtfrom9"
+  },
+  "plugins": [
+    {
+      "name": "chromelane",
+      "source": "./",
+      "description": "List, name and target Chrome profiles and windows, so links open in the right account."
+    }
+  ]
+}

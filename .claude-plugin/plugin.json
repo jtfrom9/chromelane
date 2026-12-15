@@ -1,0 +1,8 @@
+{
+  "name": "chromelane",
+  "description": "List, name and target Chrome profiles and windows, so links open in the right account.",
+  "version": "0.1.0",
+  "author": {
+    "name": "jtfrom9"
+  }
+}

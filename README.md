@@ -19,7 +19,7 @@ chromelane is a CLI and a [Claude Code](https://claude.com/code) plugin.
 
 - Google Chrome (stable)
 - Python 3.9 or later, standard library only
-- Windows 11, or macOS (**not tested yet**; see [macOS verification](docs/mac-verification.md))
+- Windows 11, or macOS (tested on macOS 26 with Chrome 158, except starting Chrome when it is not running; see [macOS verification](docs/mac-verification.md))
 
 ## Install
 
@@ -79,6 +79,7 @@ To undo, choose another default browser first, then run `chromelane uninstall`.
   - URLs a CLI only prints. Clicking one opens it from the terminal app, which does not have your shell's variables
   - links from programs running on a remote machine over SSH
 - On macOS, links from other programs are not caught yet.
+- On macOS, Chrome does not report which profile a window belongs to, so chromelane looks it up in Chrome's session files. Their format is undocumented and may change. Incognito windows are not recorded there and show `?`.
 - On Windows, an existing window cannot be named from outside Chrome.
 - On Windows, chromelane focuses the window before opening the URL. If Windows refuses, the page can open in another window of the same profile.
 

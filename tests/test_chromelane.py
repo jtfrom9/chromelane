@@ -5,7 +5,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -74,6 +76,58 @@ class MacParsingTests(unittest.TestCase):
         self.assertIsNone(cl.profile_from_mac(twins, {"name": "Work", "email": "me@work.example"}))
 
 
+def session_file(*commands):
+    """A Chrome session file holding (command id, payload) records."""
+    return b"SNSS" + struct.pack("<i", 3) + b"".join(
+        struct.pack("<HB", len(payload) + 1, command) + payload for command, payload in commands)
+
+
+def window_type(window_id):
+    return 9, struct.pack("<ii", window_id, 0)
+
+
+class MacSessionTests(unittest.TestCase):
+    def test_window_ids_are_read_from_window_records_only(self):
+        data = session_file((6, struct.pack("<ii", 77, 0)), window_type(11), (0, b""), window_type(12))
+        self.assertEqual(cl.session_window_ids(data), {11, 12})
+
+    def test_truncated_or_foreign_data_is_tolerated(self):
+        data = session_file(window_type(11), window_type(12))
+        self.assertEqual(cl.session_window_ids(data[:-3]), {11})
+        self.assertEqual(cl.session_window_ids(data + b"\0\0\0\0"), {11, 12})
+        for bad in (b"", b"SNSS", b"nope" + data[4:]):
+            self.assertEqual(cl.session_window_ids(bad), set())
+
+    def write(self, root, profile, name, *ids):
+        folder = Path(root, profile, "Sessions")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(session_file(*map(window_type, ids)))
+
+    def test_windows_map_to_the_profile_that_recorded_them(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.write(root, "Default", "Session_1", 11)
+            self.write(root, "Default", "Session_2", 11, 12)
+            self.write(root, "Profile 1", "Session_1", 21)
+            self.write(root, "Profile 1", "Tabs_1", 31)
+            self.assertEqual(cl.session_profiles(PROFILES, Path(root)),
+                             {11: "Default", 12: "Default", 21: "Profile 1"})
+
+    def test_id_recorded_by_two_profiles_is_unknown(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.write(root, "Default", "Session_1", 11)
+            self.write(root, "Profile 1", "Session_1", 11)
+            self.assertIsNone(cl.session_profiles(PROFILES, Path(root)).get(11))
+
+    def test_backend_fills_in_profiles_chrome_does_not_report(self):
+        listed = [{"id": i, "name": None, "title": "Tab", "profile": {"name": None, "email": None}}
+                  for i in ("11", "99")]
+        listed.append({"id": "12", "name": None, "title": "Tab", "profile": {"email": "me@home.example"}})
+        backend = cl.MacBackend()
+        with mock.patch.object(backend, "_script", return_value=json.dumps(listed)), \
+                mock.patch.object(cl, "session_profiles", return_value={11: "Default"}):
+            self.assertEqual([w["profile"] for w in backend.windows(PROFILES)], ["Default", None, "Profile 1"])
+
+
 class RegistrationTests(unittest.TestCase):
     def test_values(self):
         values = cl.registry_values(r"C:\My Py\pythonw.exe", r"C:\My Dir\chromelane.py", r"C:\i.ico")
@@ -96,14 +150,21 @@ class RegistrationTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
-    def run_cli(self, *argv, windows=(), env=None):
-        """Run main() against a fake backend; return (exit code, stdout, stderr)."""
+    def run_cli(self, *argv, windows=(), env=None, later=None, profile_timeout=0):
+        """Run main() against a fake backend; return (exit code, stdout, stderr).
+
+        The backend lists `windows` once, then `later` if given.
+        """
         self.backend = mock.Mock()
-        self.backend.windows.side_effect = lambda profiles: list(windows)
+        listings = iter([windows])
+        self.backend.windows.side_effect = lambda profiles: list(
+            next(listings, windows if later is None else later))
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(cl, "load_profiles", return_value=PROFILES), \
                 mock.patch.object(cl, "get_backend", return_value=self.backend), \
                 mock.patch.object(cl, "NEW_WINDOW_TIMEOUT", 0), \
+                mock.patch.object(cl, "PROFILE_TIMEOUT", profile_timeout), \
+                mock.patch.object(cl.time, "sleep"), \
                 mock.patch.dict("os.environ", env or {}, clear=True), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cl.main(list(argv))
@@ -146,6 +207,13 @@ class CommandTests(unittest.TestCase):
         self.assertIn("zoo", err)
         self.backend.open_in_window.assert_not_called()
         self.backend.launch.assert_called_once_with(["--profile-directory=Profile 1", URL])
+
+    def test_open_waits_until_the_window_profile_is_known(self):
+        code, _, err = self.run_cli("open", URL, "-p", "Home", "-w", "zoo", profile_timeout=60,
+                                    windows=[window(1, "zoo", None)], later=[window(1, "zoo", "Profile 1")])
+        self.assertEqual((code, err), (0, ""))
+        self.backend.open_in_window.assert_called_once_with(1, PROFILES[1], URL)
+        self.backend.launch.assert_not_called()
 
     def test_open_without_url_focuses_window(self):
         wins = [window(1, "zoo", "Default"), window(2, "zoo", "Profile 1")]

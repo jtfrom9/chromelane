@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -15,6 +16,7 @@ from urllib.parse import urlsplit
 
 TITLE_SUFFIX = " - Google Chrome"
 NEW_WINDOW_TIMEOUT = 10  # seconds
+PROFILE_TIMEOUT = 5  # seconds
 
 
 class Error(Exception):
@@ -36,12 +38,14 @@ def parse_profiles(state):
     ]
 
 
-def load_profiles():
+def user_data_dir():
     if sys.platform == "win32":
-        root = Path(os.environ["LOCALAPPDATA"], "Google", "Chrome", "User Data")
-    else:
-        root = Path.home() / "Library" / "Application Support" / "Google" / "Chrome"
-    path = root / "Local State"
+        return Path(os.environ["LOCALAPPDATA"], "Google", "Chrome", "User Data")
+    return Path.home() / "Library" / "Application Support" / "Google" / "Chrome"
+
+
+def load_profiles():
+    path = user_data_dir() / "Local State"
     try:
         return parse_profiles(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError, KeyError) as e:
@@ -76,6 +80,38 @@ def profile_from_mac(profiles, info):
         if len(found) == 1:
             return found[0]["dir"]
     return None
+
+
+def session_window_ids(data):
+    """Window ids recorded in one of Chrome's Session_* files."""
+    # "SNSS", an int32 version, then records: uint16 size, uint8 command, payload of size - 1 bytes.
+    ids = set()
+    if data[:4] != b"SNSS":
+        return ids
+    pos = 8
+    while pos + 3 <= len(data):
+        size, command = struct.unpack_from("<HB", data, pos)
+        end = pos + 2 + size
+        if size == 0 or end > len(data):  # Chrome may still be writing the last record
+            break
+        if command == 9 and size >= 5:  # kCommandSetWindowType, written once per window
+            ids.add(struct.unpack_from("<i", data, pos + 3)[0])
+        pos = end
+    return ids
+
+
+def session_profiles(profiles, root):
+    """Map window ids to the directory of the profile that recorded them, or None if several did."""
+    owners = {}
+    for p in profiles:
+        for path in (root / p["dir"] / "Sessions").glob("Session_*"):
+            try:
+                ids = session_window_ids(path.read_bytes())
+            except OSError:  # Chrome deletes old files at any time
+                continue
+            for window_id in ids:
+                owners[window_id] = p["dir"] if owners.get(window_id, p["dir"]) == p["dir"] else None
+    return owners
 
 
 def name_from_title(title):
@@ -352,8 +388,10 @@ function run([id, name]) {
 
     def windows(self, profiles):
         found = json.loads(self._script(self.LIST))
+        # Chrome 159 does not report a window's profile yet, so look the id up in the session files.
+        recorded = session_profiles(profiles, user_data_dir()) if found else {}
         for w in found:
-            w["profile"] = profile_from_mac(profiles, w["profile"])
+            w["profile"] = profile_from_mac(profiles, w["profile"]) or recorded.get(int(w["id"]))
         return found
 
     def launch(self, args):
@@ -454,7 +492,13 @@ def cmd_open(args):
     profile = resolve_profile(profiles, args.profile)
     backend = get_backend()
     if args.window:
-        mine, unknown = windows_named(backend, profiles, profile, args.window)
+        # On macOS Chrome records a new window's profile only after a few seconds.
+        deadline = time.monotonic() + PROFILE_TIMEOUT
+        while True:
+            mine, unknown = windows_named(backend, profiles, profile, args.window)
+            if mine or not unknown or time.monotonic() >= deadline:
+                break
+            time.sleep(0.3)
         if mine:
             if args.url:
                 backend.open_in_window(mine[0]["id"], profile, args.url)

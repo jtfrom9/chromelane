@@ -1,14 +1,21 @@
 # macOS verification
 
-The macOS code (`MacBackend` in `chromelane.py`) was written on Windows and has never run on a Mac. Use this checklist to test it.
+Use this checklist to test the macOS code (`MacBackend` in `chromelane.py`).
 
-## Assumptions to check
+## Results
+
+| Date | macOS | Chrome | Result |
+|---|---|---|---|
+| 2026-12-17 | 26.6.1 | 158.0.8127.109 | Steps 1 to 7 pass. Step 8 not run |
+
+## Assumptions
 
 | Assumption | Basis | Step |
 |---|---|---|
 | `~/Library/Application Support/Google/Chrome/Local State` has the same format as on Windows | General knowledge | 1 |
 | A window's `given name` can be read and written | [`scripting.sdef`](https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/ui/cocoa/applescript/scripting.sdef) on Chromium main | 2, 4 |
-| A window's `profile` gives `name` and `email` | Same file. **The installed version may not have it** | 2 |
+| A window's `profile` gives `name` and `email` | Same file. **False in Chrome 158 and 159**, so session files are used instead | 2 |
+| `<profile>/Sessions/Session_*` records the ids of the windows of that profile | Confirmed on Chrome 158, about 3 seconds after a window opens | 2 |
 | `open -na "Google Chrome" --args ...` hands over to the running Chrome | General knowledge | 3 |
 | `--window-name` works | Confirmed on Windows | 3 |
 | JXA `tabs.push(app.Tab({url}))` adds a tab to the given window | General knowledge | 5 |
@@ -49,11 +56,12 @@ macOS asks once whether the terminal may control Chrome. If you declined, allow 
 
 ### If the profile shows `?`
 
-```sh
-osascript -e 'tell application "Google Chrome" to get {name, email} of profile of window 1'
-```
+chromelane first asks Chrome for the window's `profile`, then looks for the window id in each profile's `Sessions/Session_*` files. `?` is expected for:
 
-An error means this version of Chrome does not expose `profile` to AppleScript. If it prints values, find out why they do not match `cl profiles`. Profiles that share both name and account show `?` on purpose.
+- an incognito window, which Chrome does not record
+- a window opened in the last few seconds. `open` waits up to 5 seconds for it
+
+If other windows show `?`, the format of the session files may have changed. See `session_window_ids` in `chromelane.py`.
 
 chromelane never targets a window whose profile is unknown, because it could belong to the wrong account. With a URL, `open` prints a warning and chooses by profile only. Without a URL, it fails.
 
@@ -64,7 +72,7 @@ chromelane never targets a window whose profile is unknown, because it could bel
 
 The output of `profiles` and `windows` contains email addresses and page titles. This repository is public, so remove them before posting.
 
-When every step passes, update "not tested yet" in the README and the introduction of this file.
+Add a row to [Results](#results). When step 8 passes, remove the exception in the README requirements.
 
 ## Next: catch links from other programs
 

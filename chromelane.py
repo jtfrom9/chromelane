@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import struct
 import subprocess
 import sys
@@ -410,6 +411,43 @@ function run([id, name]) {
         self._script(self.NAME, window_id, name)
 
 
+def shim_path():
+    return Path.home() / ".local" / "share" / "chromelane" / "bin" / "open"
+
+
+def mac_shim(python, script, real_open="/usr/bin/open"):
+    """A stand-in for 'open' that sends web links to chromelane when the terminal chose a profile."""
+    python, script, real_open = (shlex.quote(str(x)) for x in (python, script, real_open))
+    return f"""#!/bin/sh
+# Written by 'chromelane install'. Remove with 'chromelane uninstall'.
+if [ -n "$CHROME_PROFILE" ] && [ $# -eq 1 ]; then
+  case $1 in
+    [Hh][Tt][Tt][Pp]://*|[Hh][Tt][Tt][Pp][Ss]://*) exec {python} {script} open "$1" ;;
+  esac
+fi
+exec {real_open} "$@"
+"""
+
+
+def install_shim():
+    path = shim_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(mac_shim(sys.executable, Path(__file__).resolve()), encoding="utf-8")
+        path.chmod(0o755)
+    except OSError as e:
+        raise Error(f"cannot write {path}: {e}")
+
+
+def uninstall_shim():
+    try:
+        shim_path().unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        raise Error(f"cannot remove {shim_path()}: {e}")
+
+
 # --- commands ---------------------------------------------------------------
 
 def get_backend():
@@ -518,20 +556,33 @@ def cmd_name(args):
     get_backend().name_window(args.id, args.name)
 
 
-def require_windows():
-    if sys.platform != "win32":
-        raise Error("this command is only available on Windows for now")
+def require_install_support():
+    if sys.platform not in ("win32", "darwin"):
+        raise Error(f"unsupported platform: {sys.platform}")
 
 
 def cmd_install(args):
-    require_windows()
+    require_install_support()
+    if sys.platform == "darwin":
+        install_shim()
+        print("Installed. Now add these lines at the end of ~/.zshrc (zsh) or ~/.bash_profile (bash),\n"
+              "then open a new terminal:\n\n"
+              f'export PATH="{shim_path().parent}:$PATH"\n'
+              f'export BROWSER="{shim_path()}"\n\n'
+              "Run 'install' again if you move chromelane or Python.")
+        return
     register_browser()
     print("Registered. Now choose chromelane for HTTP and HTTPS in\n"
           "Settings > Apps > Default apps. Run 'install' again if you move chromelane or Python.")
 
 
 def cmd_uninstall(args):
-    require_windows()
+    require_install_support()
+    if sys.platform == "darwin":
+        uninstall_shim()
+        print("Uninstalled. Also remove the PATH and BROWSER lines that 'install' told you to add\n"
+              "to your shell settings: programs cannot open links while BROWSER names a missing file.")
+        return
     if is_default_browser():
         raise Error("chromelane is still the default browser, so removing it would break links. "
                     "Choose another browser for HTTP and HTTPS in Settings > Apps > Default apps first.")
@@ -576,7 +627,7 @@ def build_parser():
                    help="window name, created if missing (default: $CHROME_WINDOW)")
     p.set_defaults(run=cmd_open)
 
-    p = sub.add_parser("install", help="register as a browser so other programs' links go through 'open' (Windows only)")
+    p = sub.add_parser("install", help="send other programs' links through 'open'")
     p.set_defaults(run=cmd_install)
 
     p = sub.add_parser("uninstall", help="undo 'install'")

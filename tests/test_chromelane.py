@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -126,6 +127,49 @@ class MacSessionTests(unittest.TestCase):
         with mock.patch.object(backend, "_script", return_value=json.dumps(listed)), \
                 mock.patch.object(cl, "session_profiles", return_value={11: "Default"}):
             self.assertEqual([w["profile"] for w in backend.windows(PROFILES)], ["Default", None, "Profile 1"])
+
+
+@unittest.skipIf(sys.platform == "win32", "needs a POSIX shell")
+class MacShimTests(unittest.TestCase):
+    def run_shim(self, *argv, env=None):
+        """Run the shim with stand-ins for Python and /usr/bin/open; return the command it ran."""
+        with tempfile.TemporaryDirectory(prefix="with space ") as root:
+            for name in ("python", "open"):
+                Path(root, name).write_text(f'#!/bin/sh\necho {name}\nprintf "%s\\n" "$@"\n')
+                Path(root, name).chmod(0o755)
+            shim = Path(root, "shim")
+            shim.write_text(cl.mac_shim(f"{root}/python", "/my dir/chromelane.py", f"{root}/open"))
+            out = subprocess.run(["/bin/sh", str(shim), *argv], env=env or {}, check=True,
+                                 capture_output=True, text=True).stdout
+        return out.splitlines()
+
+    def test_web_urls_go_to_chromelane_when_a_profile_is_set(self):
+        for url in (URL, "http://localhost:8080/$(id)", "HTTPS://EXAMPLE.COM"):
+            self.assertEqual(self.run_shim(url, env={"CHROME_PROFILE": "Work"}),
+                             ["python", "/my dir/chromelane.py", "open", url])
+
+    def test_everything_else_goes_to_the_real_open(self):
+        work = {"CHROME_PROFILE": "Work"}
+        for argv, env in (((URL,), {}), ((URL,), {"CHROME_PROFILE": ""}), (("a file.txt",), work),
+                          (("file:///x",), work), (("-a", "Safari", URL), work), ((), work)):
+            self.assertEqual(self.run_shim(*argv, env=env), ["open", *(argv or [""])])
+
+    def test_install_and_uninstall(self):
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(cl, "shim_path", return_value=Path(root, "chromelane", "bin", "open")), \
+                mock.patch.object(cl.sys, "platform", "darwin"):
+            for _ in range(2):  # installing again replaces the script
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(cl.main(["install"]), 0)
+            shim = cl.shim_path()
+            self.assertTrue(shim.stat().st_mode & 0o100)
+            self.assertIn(f'export PATH="{shim.parent}:$PATH"', out.getvalue())
+            self.assertIn(f'export BROWSER="{shim}"', out.getvalue())
+            for _ in range(2):  # uninstalling twice is harmless
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(cl.main(["uninstall"]), 0)
+            self.assertFalse(shim.exists())
 
 
 class RegistrationTests(unittest.TestCase):
@@ -265,10 +309,11 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(self.run_cli("uninstall")[0], 1)
         unregister.assert_not_called()
 
-    def test_install_is_windows_only(self):
-        with mock.patch.object(cl.sys, "platform", "darwin"), \
+    def test_install_rejects_other_platforms(self):
+        with mock.patch.object(cl.sys, "platform", "linux"), \
                 mock.patch.object(cl, "register_browser") as register:
-            self.assertEqual(self.run_cli("install")[0], 1)
+            for command in ("install", "uninstall"):
+                self.assertEqual(self.run_cli(command)[0], 1)
         register.assert_not_called()
 
     def test_name_delegates_to_backend(self):

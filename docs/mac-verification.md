@@ -74,13 +74,17 @@ The output of `profiles` and `windows` contains email addresses and page titles.
 
 Add a row to [Results](#results). When step 8 passes, remove the exception in the README requirements.
 
-## Next: catch links from other programs
+## Links from other programs
 
-This is not implemented on macOS. The Windows approach is not expected to work, because macOS passes the default browser only the URL, not the terminal's environment variables. The plan is to combine two methods:
+The Windows approach is not expected to work, because macOS passes the default browser only the URL, not the terminal's environment variables. `chromelane install` writes a script that serves both as `open` on `PATH` and as `BROWSER`.
 
-- A script named `open`, first on `PATH`, sends http(s) URLs to `chromelane open` and everything else to `/usr/bin/open`.
-- CLIs that honor the `BROWSER` variable call `chromelane open`.
+Checked on 2026-12-17 with `CHROME_PROFILE` and `CHROME_WINDOW` set:
 
-The script cannot catch CLIs that call `/usr/bin/open` by its full path. `MacBackend` also uses the full path, so the script would not call itself in a loop.
+| Caller | `PATH` only | `BROWSER` only |
+|---|---|---|
+| `open <URL>` | Caught | - |
+| `gh` 2.106.0 | Caught | Caught |
+| Node `open` package (used by `firebase`) | Caught | Not checked |
+| Python `webbrowser` 3.9 and 3.14 | Not caught: it uses AppleScript | Caught |
 
-To help settle the design, check which of the two methods catches the CLIs you use.
+Codex CLI contains the Rust `webbrowser` crate's macOS code, so it is probably not caught. This has not been tested.
